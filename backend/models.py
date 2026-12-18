@@ -29,5 +29,6 @@ class FileRecord(Base):
     category: Mapped[str] = mapped_column(String(50), index=True)
     stored_path: Mapped[str] = mapped_column(String(500))
     size: Mapped[int] = mapped_column(Integer)
+    file_hash: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
     status: Mapped[str] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora)

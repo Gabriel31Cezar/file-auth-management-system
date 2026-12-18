@@ -39,5 +39,10 @@ class FileOut(BaseModel):
     category: str
     stored_path: str
     size: int
+    file_hash: str | None = None
     status: str
     created_at: datetime
+
+
+class FileRename(BaseModel):
+    original_name: str = Field(min_length=1, max_length=255)

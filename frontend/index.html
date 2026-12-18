@@ -78,12 +78,20 @@
     </div>
     <div class="scroll">
       <table>
-        <thead><tr><th>Arquivo</th><th>Categoria</th><th>Destino</th><th>Tamanho</th><th>Status</th></tr></thead>
-        <tbody id="rows"><tr><td colspan="5" class="empty">Nenhum arquivo ainda. Envie o primeiro na área acima.</td></tr></tbody>
+        <thead><tr><th>Arquivo</th><th>Categoria</th><th>Destino</th><th>Tamanho</th><th>Status</th><th>Ações</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="6" class="empty">Nenhum arquivo ainda. Envie o primeiro na área acima.</td></tr></tbody>
       </table>
     </div>
   </section>
 </div>
+
+<dialog id="previewModal" class="modal">
+  <div class="modal-head">
+    <strong id="previewTitle">Pré-visualização</strong>
+    <button class="btn ghost sm" id="previewClose" type="button">Fechar</button>
+  </div>
+  <div id="previewBody" class="modal-body"></div>
+</dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="app.js"></script>

@@ -31,7 +31,11 @@ const el = {
   fileInput: porId('fileInput'),
   queue: porId('queue'),
   chartWrap: primeiro('.chart-wrap'),
-  card: primeiro('.auth-card')
+  card: primeiro('.auth-card'),
+  previewModal: porId('previewModal'),
+  previewTitle: porId('previewTitle'),
+  previewBody: porId('previewBody'),
+  previewClose: porId('previewClose')
 };
 const abas = document.querySelectorAll('.tab');
 const camposDoForm = document.querySelectorAll('.auth-card label');
@@ -241,7 +245,7 @@ async function carregarHistorico() {
     arquivos = await request('/files?limite=500');
   } catch (err) {
     arquivos = [];
-    el.rows.innerHTML = `<tr><td colspan="5" class="empty">${esc(err.message)}</td></tr>`;
+    el.rows.innerHTML = `<tr><td colspan="6" class="empty">${esc(err.message)}</td></tr>`;
     return;
   }
   desenharNumeros();
@@ -263,7 +267,7 @@ function desenharNumeros() {
 
 function desenharTabela() {
   if (!arquivos.length) {
-    el.rows.innerHTML = '<tr><td colspan="5" class="empty">Nenhum arquivo ainda. Envie o primeiro na área acima.</td></tr>';
+    el.rows.innerHTML = '<tr><td colspan="6" class="empty">Nenhum arquivo ainda. Envie o primeiro na área acima.</td></tr>';
     return;
   }
   const lista = arquivos.filter(a =>
@@ -271,20 +275,95 @@ function desenharTabela() {
     (filtroCat === 'Todas' || a.category === filtroCat)
   );
   if (!lista.length) {
-    el.rows.innerHTML = '<tr><td colspan="5" class="empty">Nenhum arquivo encontrado. Ajuste a busca ou o filtro.</td></tr>';
+    el.rows.innerHTML = '<tr><td colspan="6" class="empty">Nenhum arquivo encontrado. Ajuste a busca ou o filtro.</td></tr>';
     return;
   }
   el.rows.innerHTML = lista.map(a => {
     const ok = a.status === 'Organizado';
+    const hashCurto = a.file_hash ? ` · SHA-256 ${a.file_hash.slice(0, 8)}…` : '';
     return `<tr>
-      <td>${esc(a.original_name)}<br><small class="muted">${dataBr(a.created_at)}</small></td>
+      <td>${esc(a.original_name)}<br><small class="muted">${dataBr(a.created_at)}${esc(hashCurto)}</small></td>
       <td><span class="badge" style="--c:${corDe(a.category)}">${esc(a.category)}</span></td>
       <td class="path">${esc(a.stored_path)}</td>
       <td>${fmt(a.size)}</td>
       <td class="${ok ? 's-ok' : 's-warn'}">${ok ? '✓ ' : '! '}${esc(a.status)}</td>
+      <td><div class="actions">
+        <button class="icon-btn" data-act="preview" data-id="${a.id}" title="Visualizar">👁</button>
+        <button class="icon-btn" data-act="download" data-id="${a.id}" title="Baixar">⬇</button>
+        <button class="icon-btn" data-act="rename" data-id="${a.id}" title="Renomear">✎</button>
+        <button class="icon-btn danger" data-act="delete" data-id="${a.id}" title="Excluir">✕</button>
+      </div></td>
     </tr>`;
   }).join('');
 }
+
+/* ---------- Ações nos arquivos (visualizar, baixar, renomear, excluir) ---------- */
+async function baixarBlob(path) {
+  const res = await fetch(path, { headers: { Authorization: 'Bearer ' + api.token } });
+  if (res.status === 401) { sair(); throw new Error('Sua sessão expirou.'); }
+  if (!res.ok) throw new Error('Não foi possível acessar o arquivo.');
+  return res.blob();
+}
+
+el.previewClose.onclick = () => {
+  el.previewModal.close();
+  el.previewBody.innerHTML = '';
+};
+
+el.rows.addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const id = Number(btn.dataset.id);
+  const act = btn.dataset.act;
+  const arq = arquivos.find(a => a.id === id);
+  if (!arq) return;
+
+  try {
+    if (act === 'download') {
+      const blob = await baixarBlob(`/files/${id}/download`);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = arq.original_name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } else if (act === 'preview') {
+      const blob = await baixarBlob(`/files/${id}/preview`);
+      const url = URL.createObjectURL(blob);
+      el.previewTitle.textContent = arq.original_name;
+      if (blob.type.startsWith('image/')) {
+        el.previewBody.innerHTML = `<img src="${url}" alt="${esc(arq.original_name)}">`;
+      } else if (blob.type === 'application/pdf') {
+        el.previewBody.innerHTML = `<iframe src="${url}"></iframe>`;
+      } else if (blob.type.startsWith('video/')) {
+        el.previewBody.innerHTML = `<video src="${url}" controls></video>`;
+      } else if (blob.type.startsWith('audio/')) {
+        el.previewBody.innerHTML = `<audio src="${url}" controls></audio>`;
+      } else if (blob.type.startsWith('text/') || blob.type === 'application/json') {
+        const texto = await blob.text();
+        el.previewBody.innerHTML = `<pre>${esc(texto.slice(0, 15000))}</pre>`;
+      } else {
+        el.previewBody.innerHTML = '<p class="empty">Pré-visualização não disponível para este formato. Use o botão de download.</p>';
+      }
+      el.previewModal.showModal();
+    } else if (act === 'rename') {
+      const novo = prompt('Novo nome do arquivo:', arq.original_name);
+      if (!novo || novo.trim() === arq.original_name) return;
+      await request(`/files/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ original_name: novo.trim() })
+      });
+      await carregarHistorico();
+    } else if (act === 'delete') {
+      if (!confirm(`Excluir "${arq.original_name}" permanentemente?`)) return;
+      await request(`/files/${id}`, { method: 'DELETE' });
+      await carregarHistorico();
+    }
+  } catch (err) {
+    alert(err.message);
+  }
+});
 
 function desenharGrafico() {
   if (chart) {
