@@ -69,11 +69,23 @@
   </section>
 
   <section class="panel">
+    <h3>Regras automáticas de etiquetas</h3>
+    <p class="muted">Se o nome do arquivo enviado contiver a palavra-chave, a etiqueta será aplicada automaticamente.</p>
+    <form id="ruleForm" class="rules-form">
+      <input id="ruleKeyword" aria-label="Palavra-chave" placeholder="Palavra-chave (ex.: fatura)" required>
+      <input id="ruleTag" aria-label="Etiqueta" placeholder="Etiqueta (ex.: Financeiro)" required>
+      <button class="btn sm" type="submit">Adicionar regra</button>
+    </form>
+    <ul id="rulesList" class="rules-list"></ul>
+  </section>
+
+  <section class="panel">
     <div class="tbl-head">
       <h3>Histórico recente</h3>
       <div class="filters">
         <input id="search" type="search" placeholder="Buscar por nome…" aria-label="Buscar">
         <select id="catFilter" aria-label="Filtrar categoria"></select>
+        <select id="tagFilter" aria-label="Filtrar etiqueta"></select>
       </div>
     </div>
     <div class="scroll">
@@ -91,6 +103,26 @@
     <button class="btn ghost sm" id="previewClose" type="button">Fechar</button>
   </div>
   <div id="previewBody" class="modal-body"></div>
+</dialog>
+
+<dialog id="shareModal" class="modal">
+  <div class="modal-head">
+    <strong id="shareTitle">Compartilhar link temporário</strong>
+    <button class="btn ghost sm" id="shareClose" type="button">Fechar</button>
+  </div>
+  <form id="shareForm" class="share-form">
+    <label>Expira em (horas)
+      <input id="shareHours" type="number" min="1" max="720" value="24">
+    </label>
+    <label>Limite de downloads (opcional)
+      <input id="shareMax" type="number" min="1" max="100" placeholder="Ilimitado">
+    </label>
+    <button class="btn sm" type="submit">Gerar link</button>
+  </form>
+  <div id="shareResult" class="share-out" hidden>
+    <input id="shareUrl" aria-label="Link temporário gerado" readonly>
+    <button class="btn ghost sm" id="shareCopy" type="button">Copiar</button>
+  </div>
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>

@@ -25,6 +25,7 @@ const el = {
   sSize: porId('sSize'),
   sTop: porId('sTop'),
   catFilter: porId('catFilter'),
+  tagFilter: porId('tagFilter'),
   search: porId('search'),
   rows: porId('rows'),
   drop: porId('drop'),
@@ -32,10 +33,23 @@ const el = {
   queue: porId('queue'),
   chartWrap: primeiro('.chart-wrap'),
   card: primeiro('.auth-card'),
+  ruleForm: porId('ruleForm'),
+  ruleKeyword: porId('ruleKeyword'),
+  ruleTag: porId('ruleTag'),
+  rulesList: porId('rulesList'),
   previewModal: porId('previewModal'),
   previewTitle: porId('previewTitle'),
   previewBody: porId('previewBody'),
-  previewClose: porId('previewClose')
+  previewClose: porId('previewClose'),
+  shareModal: porId('shareModal'),
+  shareTitle: porId('shareTitle'),
+  shareClose: porId('shareClose'),
+  shareForm: porId('shareForm'),
+  shareHours: porId('shareHours'),
+  shareMax: porId('shareMax'),
+  shareResult: porId('shareResult'),
+  shareUrl: porId('shareUrl'),
+  shareCopy: porId('shareCopy')
 };
 const abas = document.querySelectorAll('.tab');
 const camposDoForm = document.querySelectorAll('.auth-card label');
@@ -45,11 +59,15 @@ const root = document.documentElement;
 const api = { token: null };
 /** @type {any[]} */
 let arquivos = [];
+/** @type {any[]} */
+let regrasTags = [];
 /** @type {any} */
 let chart = null;
 let busca = '';
 let filtroCat = 'Todas';
+let filtroTag = 'Todas';
 let modo = 'login';
+let shareFileId = null;
 
 /* ---------- Categorias (as mesmas do backend) ---------- */
 const CATEGORIAS = [
@@ -80,6 +98,7 @@ const dataBr = iso => {
   const texto = /[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + 'Z';
   return new Date(texto).toLocaleDateString('pt-BR');
 };
+const listaDeTags = str => (str || '').split(',').map(t => t.trim()).filter(Boolean);
 const falhou = err => console.error(err);
 const mostrarMsg = texto => { el.formMsg.textContent = texto; };
 
@@ -212,14 +231,16 @@ async function entrar() {
   el.welcome.textContent = `Olá, ${usuario.username}. Sua sessão está autenticada.`;
   el.tokenChip.textContent = 'JWT ' + api.token.slice(0, 14) + '…';
   el.pass.value = '';
-  await carregarHistorico();
+  await Promise.all([carregarHistorico(), carregarRegras()]);
 }
 
 function sair() {
   api.token = null;
   try { sessionStorage.removeItem('token'); } catch (e) { /* ignora */ }
   arquivos = [];
+  regrasTags = [];
   el.queue.innerHTML = '';
+  el.rulesList.innerHTML = '';
   if (chart) {
     chart.destroy();
     chart = null;
@@ -228,6 +249,59 @@ function sair() {
   el.authView.hidden = false;
 }
 el.logoutBtn.onclick = sair;
+
+/* ---------- Regras automáticas de etiquetas ---------- */
+async function carregarRegras() {
+  try {
+    regrasTags = await request('/files/rules');
+  } catch (err) {
+    regrasTags = [];
+  }
+  desenharRegras();
+}
+
+function desenharRegras() {
+  if (!regrasTags.length) {
+    el.rulesList.innerHTML = '<li class="muted" style="font-size:.85rem">Nenhuma regra cadastrada ainda.</li>';
+    return;
+  }
+  el.rulesList.innerHTML = regrasTags.map(r => `
+    <li class="rule-item">
+      <span>"${esc(r.keyword)}" → <span class="tag-pill">${esc(r.tag)}</span></span>
+      <button class="rule-del" data-rule-id="${r.id}" title="Remover regra">✕</button>
+    </li>
+  `).join('');
+}
+
+el.ruleForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  const keyword = el.ruleKeyword.value.trim();
+  const tag = el.ruleTag.value.trim();
+  if (!keyword || !tag) return;
+  try {
+    await request('/files/rules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keyword, tag })
+    });
+    el.ruleKeyword.value = '';
+    el.ruleTag.value = '';
+    await carregarRegras();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+el.rulesList.addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-rule-id]');
+  if (!btn) return;
+  try {
+    await request(`/files/rules/${btn.dataset.ruleId}`, { method: 'DELETE' });
+    await carregarRegras();
+  } catch (err) {
+    alert(err.message);
+  }
+});
 
 /* ---------- Histórico, números e gráfico ---------- */
 el.catFilter.innerHTML = ['Todas', ...nomesCats].map(c => `<option>${esc(c)}</option>`).join('');
@@ -239,6 +313,20 @@ el.catFilter.onchange = e => {
   filtroCat = e.target.value;
   desenharTabela();
 };
+el.tagFilter.onchange = e => {
+  filtroTag = e.target.value;
+  desenharTabela();
+};
+
+function atualizarFiltroTags() {
+  const todas = new Set();
+  arquivos.forEach(a => listaDeTags(a.tags).forEach(t => todas.add(t)));
+  const opcoes = ['Todas', ...Array.from(todas).sort((a, b) => a.localeCompare(b))];
+  if (!opcoes.includes(filtroTag)) filtroTag = 'Todas';
+  el.tagFilter.innerHTML = opcoes
+    .map(t => `<option${t === filtroTag ? ' selected' : ''}>${esc(t)}</option>`)
+    .join('');
+}
 
 async function carregarHistorico() {
   try {
@@ -248,6 +336,7 @@ async function carregarHistorico() {
     el.rows.innerHTML = `<tr><td colspan="6" class="empty">${esc(err.message)}</td></tr>`;
     return;
   }
+  atualizarFiltroTags();
   desenharNumeros();
   desenharTabela();
   desenharGrafico();
@@ -270,19 +359,26 @@ function desenharTabela() {
     el.rows.innerHTML = '<tr><td colspan="6" class="empty">Nenhum arquivo ainda. Envie o primeiro na área acima.</td></tr>';
     return;
   }
-  const lista = arquivos.filter(a =>
-    a.original_name.toLowerCase().includes(busca) &&
-    (filtroCat === 'Todas' || a.category === filtroCat)
-  );
+  const lista = arquivos.filter(a => {
+    const tagsArq = listaDeTags(a.tags);
+    const bateBusca = a.original_name.toLowerCase().includes(busca);
+    const bateCat = filtroCat === 'Todas' || a.category === filtroCat;
+    const bateTag = filtroTag === 'Todas' || tagsArq.includes(filtroTag);
+    return bateBusca && bateCat && bateTag;
+  });
   if (!lista.length) {
-    el.rows.innerHTML = '<tr><td colspan="6" class="empty">Nenhum arquivo encontrado. Ajuste a busca ou o filtro.</td></tr>';
+    el.rows.innerHTML = '<tr><td colspan="6" class="empty">Nenhum arquivo encontrado. Ajuste a busca ou os filtros.</td></tr>';
     return;
   }
   el.rows.innerHTML = lista.map(a => {
     const ok = a.status === 'Organizado';
     const hashCurto = a.file_hash ? ` · SHA-256 ${a.file_hash.slice(0, 8)}…` : '';
+    const tagsArq = listaDeTags(a.tags);
+    const tagsHtml = tagsArq.length
+      ? `<div class="tags">${tagsArq.map(t => `<span class="tag-pill">${esc(t)}</span>`).join('')}</div>`
+      : '';
     return `<tr>
-      <td>${esc(a.original_name)}<br><small class="muted">${dataBr(a.created_at)}${esc(hashCurto)}</small></td>
+      <td>${esc(a.original_name)}<br><small class="muted">${dataBr(a.created_at)}${esc(hashCurto)}</small>${tagsHtml}</td>
       <td><span class="badge" style="--c:${corDe(a.category)}">${esc(a.category)}</span></td>
       <td class="path">${esc(a.stored_path)}</td>
       <td>${fmt(a.size)}</td>
@@ -290,6 +386,8 @@ function desenharTabela() {
       <td><div class="actions">
         <button class="icon-btn" data-act="preview" data-id="${a.id}" title="Visualizar">👁</button>
         <button class="icon-btn" data-act="download" data-id="${a.id}" title="Baixar">⬇</button>
+        <button class="icon-btn" data-act="tags" data-id="${a.id}" title="Etiquetas">🏷</button>
+        <button class="icon-btn" data-act="share" data-id="${a.id}" title="Link temporário">🔗</button>
         <button class="icon-btn" data-act="rename" data-id="${a.id}" title="Renomear">✎</button>
         <button class="icon-btn danger" data-act="delete" data-id="${a.id}" title="Excluir">✕</button>
       </div></td>
@@ -297,7 +395,7 @@ function desenharTabela() {
   }).join('');
 }
 
-/* ---------- Ações nos arquivos (visualizar, baixar, renomear, excluir) ---------- */
+/* ---------- Ações nos arquivos ---------- */
 async function baixarBlob(path) {
   const res = await fetch(path, { headers: { Authorization: 'Bearer ' + api.token } });
   if (res.status === 401) { sair(); throw new Error('Sua sessão expirou.'); }
@@ -309,6 +407,43 @@ el.previewClose.onclick = () => {
   el.previewModal.close();
   el.previewBody.innerHTML = '';
 };
+
+el.shareClose.onclick = () => {
+  el.shareModal.close();
+  shareFileId = null;
+};
+
+el.shareCopy.onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(el.shareUrl.value);
+    el.shareCopy.textContent = 'Copiado!';
+    setTimeout(() => { el.shareCopy.textContent = 'Copiar'; }, 1800);
+  } catch (e) {
+    el.shareUrl.select();
+  }
+};
+
+el.shareForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!shareFileId) return;
+  const hours = Number(el.shareHours.value) || 24;
+  const maxRaw = el.shareMax.value.trim();
+  const payload = {
+    expires_in_hours: hours,
+    max_downloads: maxRaw ? Number(maxRaw) : null
+  };
+  try {
+    const link = await request(`/files/${shareFileId}/share`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    el.shareUrl.value = link.url;
+    el.shareResult.hidden = false;
+  } catch (err) {
+    alert(err.message);
+  }
+});
 
 el.rows.addEventListener('click', async e => {
   const btn = e.target.closest('button[data-act]');
@@ -346,6 +481,23 @@ el.rows.addEventListener('click', async e => {
         el.previewBody.innerHTML = '<p class="empty">Pré-visualização não disponível para este formato. Use o botão de download.</p>';
       }
       el.previewModal.showModal();
+    } else if (act === 'tags') {
+      const novas = prompt('Etiquetas separadas por vírgula:', arq.tags || '');
+      if (novas === null) return;
+      await request(`/files/${id}/tags`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tags: novas })
+      });
+      await carregarHistorico();
+    } else if (act === 'share') {
+      shareFileId = id;
+      el.shareTitle.textContent = `Compartilhar: ${arq.original_name}`;
+      el.shareHours.value = '24';
+      el.shareMax.value = '';
+      el.shareUrl.value = '';
+      el.shareResult.hidden = true;
+      el.shareModal.showModal();
     } else if (act === 'rename') {
       const novo = prompt('Novo nome do arquivo:', arq.original_name);
       if (!novo || novo.trim() === arq.original_name) return;

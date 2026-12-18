@@ -40,9 +40,42 @@ class FileOut(BaseModel):
     stored_path: str
     size: int
     file_hash: str | None = None
+    tags: str = ""
     status: str
     created_at: datetime
 
 
 class FileRename(BaseModel):
     original_name: str = Field(min_length=1, max_length=255)
+
+
+class FileTagsUpdate(BaseModel):
+    tags: str = Field(default="", max_length=255)
+
+
+class TagRuleCreate(BaseModel):
+    keyword: str = Field(min_length=1, max_length=60)
+    tag: str = Field(min_length=1, max_length=40)
+
+
+class TagRuleOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    keyword: str
+    tag: str
+    created_at: datetime
+
+
+class ShareLinkCreate(BaseModel):
+    expires_in_hours: int = Field(default=24, ge=1, le=720)
+    max_downloads: int | None = Field(default=None, ge=1, le=100)
+
+
+class ShareLinkOut(BaseModel):
+    id: int
+    token: str
+    url: str
+    expires_at: datetime
+    max_downloads: int | None = None
+    download_count: int
